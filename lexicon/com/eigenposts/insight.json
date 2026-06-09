@@ -8,17 +8,18 @@
       "key": "tid",
       "record": {
         "type": "object",
-        "required": ["createdAt", "sourceDate", "type", "content"],
+        "required": ["createdAt", "sourceDates", "type", "content"],
         "properties": {
           "createdAt": {
             "type": "string",
             "format": "datetime",
             "description": "When this record was created (ISO 8601)."
           },
-          "sourceDate": {
-            "type": "string",
-            "format": "date",
-            "description": "The date of the freewriting session this insight was extracted from (YYYY-MM-DD)."
+          "sourceDates": {
+            "type": "array",
+            "items": { "type": "string", "format": "date" },
+            "maxLength": 20,
+            "description": "The dates of the freewriting sessions this insight was extracted from (YYYY-MM-DD). One or more dates are supported since an insight may emerge across multiple sessions."
           },
           "type": {
             "type": "string",
@@ -29,6 +30,11 @@
             "type": "string",
             "maxLength": 1000,
             "description": "The insight expressed as a single clear sentence."
+          },
+          "root": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "AT-URI of the com.eigenposts.root this insight is associated with, if one has been assigned."
           },
           "evidence": {
             "type": "array",

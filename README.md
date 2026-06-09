@@ -142,9 +142,10 @@ Records are written to the `com.eigenposts.insight` collection. Each record incl
 | Field | Required | Description |
 |---|---|---|
 | `createdAt` | yes | ISO 8601 timestamp of when the record was written |
-| `sourceDate` | yes | Date of the freewriting session (`YYYY-MM-DD`) |
+| `sourceDates` | yes | Dates of the freewriting sessions this insight was extracted from (`YYYY-MM-DD`). Supports one or more dates. |
 | `type` | yes | `desire \| belief \| fact \| theme \| question` |
 | `content` | yes | The insight as a single clear sentence |
+| `root` | no | AT-URI of the `com.eigenposts.root` this insight is associated with |
 | `evidence` | no | Verbatim quotes from the freewriting (up to 5) |
 | `themes` | no | Thematic tags (up to 8) |
 | `frequency` | no | `first-mention \| recurring` |

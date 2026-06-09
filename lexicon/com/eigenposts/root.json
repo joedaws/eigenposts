@@ -42,8 +42,8 @@
           },
           "type": {
             "type": "string",
-            "knownValues": ["goal", "throughline", "theme", "question"],
-            "description": "The nature of this root concept."
+            "knownValues": ["goal", "desire", "narrative"],
+            "description": "The nature of this root concept. A root represents a goal (something to achieve), a desire (something wanted), or a narrative (an ongoing story or identity thread)."
           },
           "themes": {
             "type": "array",

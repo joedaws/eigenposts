@@ -23,7 +23,7 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "description": "The version number of the root at the time this snapshot was taken. Matches the version field on the root record after the update."
+            "description": "The version number of the root at the time this snapshot was taken (the pre-update version). The pipeline writes this revision before calling putRecord, so this version equals the root's version before the increment."
           },
           "statement": {
             "type": "string",
