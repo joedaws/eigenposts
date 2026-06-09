@@ -4,12 +4,12 @@ eigenposts viewer
 Reads your com.eigenposts.insight records from AT Protocol and prints them.
 
 Usage:
-    python viewer.py                      # all insights, newest first
-    python viewer.py --type desire        # filter by type
-    python viewer.py --theme career       # filter by theme
-    python viewer.py --date 2026-06-09    # filter by source date
-    python viewer.py --since 2026-06-01   # all insights from this date onward
-    python viewer.py --limit 20           # cap results
+    eigenposts-view                      # all insights, newest first
+    eigenposts-view --type desire        # filter by type
+    eigenposts-view --theme career       # filter by theme
+    eigenposts-view --date 2026-06-09    # filter by source date
+    eigenposts-view --since 2026-06-01   # all insights from this date onward
+    eigenposts-view --limit 20           # cap results
 """
 
 import argparse
@@ -42,9 +42,21 @@ def fmt_type(t: str) -> str:
     return f"{color}{t:<9}{RESET}"
 
 
+def _primary_date(val: dict) -> str:
+    """Return the primary (first) source date for sorting and display."""
+    dates = val.get("sourceDates")
+    if dates:
+        return dates[0]
+    return val.get("sourceDate", "")  # backwards compat with old records
+
+
 def print_insight(r: dict, show_evidence: bool = True) -> None:
     val = r.get("value", {})
-    source_date = val.get("sourceDate", "?")
+    source_dates = val.get("sourceDates") or [val.get("sourceDate", "?")]
+    date_display = source_dates[0] if source_dates else "?"
+    if len(source_dates) > 1:
+        date_display += f"+{len(source_dates) - 1}"
+
     itype = val.get("type", "?")
     content = val.get("content", "")
     themes = val.get("themes", [])
@@ -56,7 +68,7 @@ def print_insight(r: dict, show_evidence: bool = True) -> None:
     freq_marker = f" {DIM}↺{RESET}" if frequency == "recurring" else ""
     theme_str = f"  {DIM}{' · '.join(themes)}{RESET}" if themes else ""
 
-    print(f"{BOLD}{source_date}{RESET}  {fmt_type(itype)}  {content}{pub_marker}{freq_marker}{theme_str}")
+    print(f"{BOLD}{date_display}{RESET}  {fmt_type(itype)}  {content}{pub_marker}{freq_marker}{theme_str}")
 
     if show_evidence and evidence:
         for e in evidence:
@@ -87,7 +99,7 @@ def main():
     parser.add_argument("--type", dest="itype", help="Filter by insight type (desire, belief, fact, theme, question)")
     parser.add_argument("--theme", help="Filter by theme tag")
     parser.add_argument("--date", dest="source_date", help="Filter by source date (YYYY-MM-DD)")
-    parser.add_argument("--since", help="Show insights with sourceDate >= this (YYYY-MM-DD)")
+    parser.add_argument("--since", help="Show insights with a source date >= this (YYYY-MM-DD)")
     parser.add_argument("--limit", type=int, default=50, help="Max number of insights to show (default 50)")
     parser.add_argument("--no-evidence", action="store_true", help="Hide evidence quotes")
     parser.add_argument("--indexable-only", action="store_true", help="Show only indexable=true insights")
@@ -103,9 +115,9 @@ def main():
     print(f"Fetching insights for {handle}...")
     all_records = fetch_insights(client, client.me.did, limit=None)
 
-    # Sort newest source date first, then by createdAt
+    # Sort newest first by primary source date, then by createdAt
     all_records.sort(
-        key=lambda r: (r.get("value", {}).get("sourceDate", ""), r.get("value", {}).get("createdAt", "")),
+        key=lambda r: (_primary_date(r.get("value", {})), r.get("value", {}).get("createdAt", "")),
         reverse=True,
     )
 
@@ -117,9 +129,11 @@ def main():
             continue
         if args.theme and args.theme not in val.get("themes", []):
             continue
-        if args.source_date and val.get("sourceDate") != args.source_date:
-            continue
-        if args.since and val.get("sourceDate", "") < args.since:
+        if args.source_date:
+            dates = val.get("sourceDates") or [val.get("sourceDate", "")]
+            if args.source_date not in dates:
+                continue
+        if args.since and _primary_date(val) < args.since:
             continue
         if args.indexable_only and not val.get("indexable", False):
             continue

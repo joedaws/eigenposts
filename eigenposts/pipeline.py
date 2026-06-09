@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """
-eigenposts pipeline
-Reads today's (or a specified) freewriting file, extracts insights via Claude,
-and writes them as com.eigenposts.insight records to your AT Protocol PDS.
+eigenposts pipeline — full run path:
+  1. Load freewriting corpus (today's file by default)
+  2. Extract insights via Claude
+  3. Fetch existing roots from PDS
+  4. Plan root actions via Claude (associate insights with roots / create / mutate)
+  5. Write insights, roots, and revisions to PDS
 
 Usage:
-    python pipeline.py                    # process today's file
-    python pipeline.py 2026-06-08         # process a specific date
-    python pipeline.py path/to/file.txt   # process an arbitrary file
+    eigenposts                    # process today's file
+    eigenposts 2026-06-08         # process a specific date
+    eigenposts path/to/file.txt   # process an arbitrary file
 """
 
 import json
@@ -24,7 +27,9 @@ from .secret_providers import get_provider
 
 load_dotenv()
 
-COLLECTION = "com.eigenposts.insight"
+INSIGHT_COLLECTION = "com.eigenposts.insight"
+ROOT_COLLECTION = "com.eigenposts.root"
+REVISION_COLLECTION = "com.eigenposts.rootRevision"
 
 EXTRACTION_PROMPT = """\
 You are analyzing a personal freewriting session to extract meaningful insights about the author.
@@ -40,17 +45,17 @@ Rules:
 - Mark frequency as "recurring" only if the same pattern appears multiple times in this single session
 
 Return JSON matching this schema exactly:
-{
+{{
   "insights": [
-    {
+    {{
       "type": "desire | belief | fact | theme | question",
       "content": "string — one clear sentence",
       "evidence": ["string", ...],
       "themes": ["string", ...],
       "frequency": "first-mention | recurring"
-    }
+    }}
   ]
-}
+}}
 
 Freewriting text:
 ---
@@ -58,9 +63,68 @@ Freewriting text:
 ---
 """
 
+ROOT_PLAN_PROMPT = """\
+You are analyzing personal freewriting insights to connect them to ongoing root concepts.
 
-def load_freewriting(arg: str | None) -> tuple[str, str]:
-    """Return (text, source_date) for the given arg (date string, file path, or None for today)."""
+Roots represent persistent goals, desires, or narratives in the author's life. They evolve over time.
+
+Rules for assigning insights:
+- Assign each new insight to exactly one action (every index must appear in exactly one action)
+- Only create a new root (rootCreate) if 2 or more insights reflect a new goal, desire, or narrative
+  that is clearly not captured by any existing root
+- A rootStatementUpdate is warranted when an insight shows the root's current statement is outdated or has shifted
+- A rootStatusUpdate (to "resolved" or "dormant") is warranted when an insight signals the concept is closed or quiet
+- Use "noChange" for insights that support an existing root but don't require any modification to it
+- Use "unassigned" for insights that don't fit any existing root and don't yet justify creating a new one
+
+New insights (referenced by index):
+{insights_json}
+
+Existing roots (empty list if none):
+{roots_json}
+
+Return JSON:
+{{
+  "actions": [
+    {{
+      "action": "rootCreate",
+      "title": "short label (max 100 chars)",
+      "statement": "what is most true about this concept right now (max 1000 chars)",
+      "type": "goal | desire | narrative",
+      "themes": ["theme1"],
+      "insight_indices": [0, 1],
+      "note": "why this root is being created"
+    }},
+    {{
+      "action": "rootStatementUpdate",
+      "root_uri": "at://...",
+      "new_statement": "updated statement",
+      "insight_indices": [2],
+      "note": "what changed and why"
+    }},
+    {{
+      "action": "rootStatusUpdate",
+      "root_uri": "at://...",
+      "new_status": "resolved | dormant",
+      "insight_indices": [3],
+      "note": "why the status is changing"
+    }},
+    {{
+      "action": "noChange",
+      "root_uri": "at://...",
+      "insight_indices": [4]
+    }},
+    {{
+      "action": "unassigned",
+      "insight_indices": [5, 6]
+    }}
+  ]
+}}
+"""
+
+
+def load_corpus(arg: str | None) -> list[tuple[str, str]]:
+    """Return [(source_date, text)] for the given arg (date string, path, or None for today)."""
     freewriting_dir = Path(os.environ.get("FREEWRITING_DIR", Path.home() / "freewriting"))
 
     if arg is None:
@@ -82,49 +146,240 @@ def load_freewriting(arg: str | None) -> tuple[str, str]:
         print(f"Freewriting file is empty: {file_path}", file=sys.stderr)
         sys.exit(1)
 
-    return text, source_date
+    return [(source_date, text)]
 
 
-def extract_insights(text: str, api_key: str) -> list[dict]:
-    client = anthropic.Anthropic(api_key=api_key)
-    response = client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=4096,
-        messages=[
-            {
-                "role": "user",
-                "content": EXTRACTION_PROMPT.format(text=text),
-            }
-        ],
-    )
-
-    raw = response.content[0].text.strip()
-
-    # Strip markdown code fences if present
+def _parse_json_response(raw: str) -> dict:
+    raw = raw.strip()
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[1]
         raw = raw.rsplit("```", 1)[0]
-
-    data = json.loads(raw)
-    return data.get("insights", [])
+    return json.loads(raw)
 
 
-def write_to_pds(insights: list[dict], source_date: str, handle: str, password: str) -> int:
-    client = Client()
-    client.login(handle, password)
+def extract_insights(corpus: list[tuple[str, str]], api_key: str) -> list[dict]:
+    """Return insight dicts with sourceDates field, aggregated across all corpus entries."""
+    ai = anthropic.Anthropic(api_key=api_key)
+    all_insights: list[dict] = []
 
+    for source_date, text in corpus:
+        response = ai.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=4096,
+            messages=[{"role": "user", "content": EXTRACTION_PROMPT.format(text=text)}],
+        )
+        data = _parse_json_response(response.content[0].text)
+        for insight in data.get("insights", []):
+            insight["sourceDates"] = [source_date]
+            all_insights.append(insight)
+
+    return all_insights
+
+
+def fetch_roots(client: Client, did: str) -> list[dict]:
+    """Fetch all com.eigenposts.root records from PDS."""
+    records = []
+    cursor = None
+
+    while True:
+        params = {"repo": did, "collection": ROOT_COLLECTION, "limit": 100}
+        if cursor:
+            params["cursor"] = cursor
+        resp = client.com.atproto.repo.list_records(params=params)
+        records.extend(resp.records)
+        if not resp.cursor:
+            break
+        cursor = resp.cursor
+
+    return [{"uri": r.uri, "value": r.value} for r in records]
+
+
+def plan_root_actions(
+    insights: list[dict],
+    existing_roots: list[dict],
+    api_key: str,
+) -> list[dict]:
+    """Ask Claude to associate insights with roots and plan any root mutations."""
+    if not insights:
+        return []
+
+    insights_for_prompt = [
+        {
+            "index": i,
+            "type": ins.get("type"),
+            "content": ins["content"],
+            "themes": ins.get("themes", []),
+        }
+        for i, ins in enumerate(insights)
+    ]
+    # Only show active/dormant roots — resolved roots are closed
+    roots_for_prompt = [
+        {
+            "uri": r["uri"],
+            "title": r["value"].get("title"),
+            "statement": r["value"].get("statement"),
+            "status": r["value"].get("status"),
+            "type": r["value"].get("type"),
+        }
+        for r in existing_roots
+        if r["value"].get("status") != "resolved"
+    ]
+
+    ai = anthropic.Anthropic(api_key=api_key)
+    response = ai.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=4096,
+        messages=[{
+            "role": "user",
+            "content": ROOT_PLAN_PROMPT.format(
+                insights_json=json.dumps(insights_for_prompt, indent=2),
+                roots_json=json.dumps(roots_for_prompt, indent=2),
+            ),
+        }],
+    )
+
+    data = _parse_json_response(response.content[0].text)
+    return data.get("actions", [])
+
+
+def _rkey_from_uri(uri: str) -> str:
+    return uri.rstrip("/").split("/")[-1]
+
+
+def write_all(
+    client: Client,
+    insights: list[dict],
+    root_actions: list[dict],
+    existing_roots: list[dict],
+) -> tuple[int, int, int]:
+    """Write insights, new roots, and revisions to PDS.
+
+    Write order:
+      1. rootCreate — need URIs before insights reference them
+      2. rootRevision + putRecord for mutations
+      3. insights — all root URIs are now known
+
+    Returns (insights_written, roots_written, revisions_written).
+    """
+    did = client.me.did
     now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    written = 0
 
-    for insight in insights:
+    roots_by_uri: dict[str, dict] = {r["uri"]: r["value"] for r in existing_roots}
+    insight_root_map: dict[int, str] = {}  # insight index → root AT-URI
+
+    insights_written = 0
+    roots_written = 0
+    revisions_written = 0
+
+    # --- 1. Create new roots ---
+    for action in root_actions:
+        if action.get("action") != "rootCreate":
+            continue
+
         record = {
-            "$type": COLLECTION,
+            "$type": ROOT_COLLECTION,
             "createdAt": now,
-            "sourceDate": source_date,
+            "updatedAt": now,
+            "title": action["title"][:100],
+            "statement": action["statement"][:1000],
+            "status": "active",
+            "version": 1,
+            "type": action.get("type", "goal"),
+        }
+        if action.get("themes"):
+            record["themes"] = action["themes"][:8]
+
+        resp = client.com.atproto.repo.create_record(data={
+            "repo": did,
+            "collection": ROOT_COLLECTION,
+            "record": record,
+        })
+        roots_written += 1
+        print(f"  [rootCreate] {action['title']}")
+
+        for idx in action.get("insight_indices", []):
+            if 0 <= idx < len(insights):
+                insight_root_map[idx] = resp.uri
+
+    # --- 2. Mutate existing roots (revision snapshot first, then putRecord) ---
+    for action in root_actions:
+        action_type = action.get("action")
+        if action_type not in ("rootStatementUpdate", "rootStatusUpdate"):
+            continue
+
+        root_uri = action.get("root_uri", "")
+        current = roots_by_uri.get(root_uri)
+        if not current:
+            print(f"  [warn] root not found for mutation: {root_uri}", file=sys.stderr)
+            continue
+
+        current_version = current.get("version", 1)
+
+        # Write revision capturing the pre-update state
+        # triggerInsight is omitted here — insight URIs don't exist yet at this point
+        revision_record: dict = {
+            "$type": REVISION_COLLECTION,
+            "createdAt": now,
+            "root": root_uri,
+            "version": current_version,
+            "statement": current.get("statement", ""),
+            "status": current.get("status", "active"),
+            "note": action.get("note", ""),
+        }
+        client.com.atproto.repo.create_record(data={
+            "repo": did,
+            "collection": REVISION_COLLECTION,
+            "record": revision_record,
+        })
+        revisions_written += 1
+
+        # Build updated root — start from current value, apply changes
+        updated: dict = {k: v for k, v in current.items() if not k.startswith("$")}
+        updated["$type"] = ROOT_COLLECTION
+        updated["updatedAt"] = now
+        updated["version"] = current_version + 1
+
+        if action_type == "rootStatementUpdate":
+            updated["statement"] = action["new_statement"][:1000]
+            print(f"  [rootStatementUpdate] {current.get('title', root_uri)}")
+        else:
+            updated["status"] = action["new_status"]
+            if action["new_status"] == "resolved":
+                updated["resolvedAt"] = now
+            print(f"  [rootStatusUpdate] {current.get('title', root_uri)} → {action['new_status']}")
+
+        client.com.atproto.repo.put_record(data={
+            "repo": did,
+            "collection": ROOT_COLLECTION,
+            "rkey": _rkey_from_uri(root_uri),
+            "record": updated,
+        })
+
+        for idx in action.get("insight_indices", []):
+            if 0 <= idx < len(insights):
+                insight_root_map[idx] = root_uri
+
+    # --- noChange: link insights to roots without mutating anything ---
+    for action in root_actions:
+        if action.get("action") != "noChange":
+            continue
+        root_uri = action.get("root_uri", "")
+        for idx in action.get("insight_indices", []):
+            if 0 <= idx < len(insights):
+                insight_root_map[idx] = root_uri
+
+    # --- 3. Write insights ---
+    for i, insight in enumerate(insights):
+        record: dict = {
+            "$type": INSIGHT_COLLECTION,
+            "createdAt": now,
+            "sourceDates": insight["sourceDates"],
             "type": insight.get("type", "theme"),
             "content": insight["content"],
             "indexable": False,
         }
+        if i in insight_root_map:
+            record["root"] = insight_root_map[i]
         if insight.get("evidence"):
             record["evidence"] = insight["evidence"][:5]
         if insight.get("themes"):
@@ -132,17 +387,16 @@ def write_to_pds(insights: list[dict], source_date: str, handle: str, password: 
         if insight.get("frequency"):
             record["frequency"] = insight["frequency"]
 
-        client.com.atproto.repo.create_record(
-            data={
-                "repo": client.me.did,
-                "collection": COLLECTION,
-                "record": record,
-            }
-        )
-        written += 1
-        print(f"  [{insight.get('type', '?')}] {insight['content'][:80]}")
+        client.com.atproto.repo.create_record(data={
+            "repo": did,
+            "collection": INSIGHT_COLLECTION,
+            "record": record,
+        })
+        insights_written += 1
+        root_label = " → root" if i in insight_root_map else ""
+        print(f"  [{insight.get('type', '?')}] {insight['content'][:80]}{root_label}")
 
-    return written
+    return insights_written, roots_written, revisions_written
 
 
 def main():
@@ -152,14 +406,36 @@ def main():
     password = secrets.get("BLUESKY_APP_PASSWORD")
 
     arg = sys.argv[1] if len(sys.argv) > 1 else None
-    text, source_date = load_freewriting(arg)
+    corpus = load_corpus(arg)
 
-    print(f"Processing freewriting for {source_date} ({len(text)} chars)...")
-    insights = extract_insights(text, api_key)
-    print(f"Extracted {len(insights)} insights. Writing to PDS...")
+    dates_str = ", ".join(d for d, _ in corpus)
+    total_chars = sum(len(t) for _, t in corpus)
+    print(f"Processing freewriting for {dates_str} ({total_chars} chars)...")
 
-    written = write_to_pds(insights, source_date, handle, password)
-    print(f"Done. {written} records written to {COLLECTION}.")
+    insights = extract_insights(corpus, api_key)
+    print(f"Extracted {len(insights)} insight(s).")
+
+    if not insights:
+        print("Nothing to write.")
+        return
+
+    client = Client()
+    client.login(handle, password)
+
+    print("Fetching existing roots from PDS...")
+    existing_roots = fetch_roots(client, client.me.did)
+    print(f"Found {len(existing_roots)} existing root(s).")
+
+    print("Planning root associations...")
+    root_actions = plan_root_actions(insights, existing_roots, api_key)
+
+    print("Writing to PDS...")
+    n_insights, n_roots, n_revisions = write_all(client, insights, root_actions, existing_roots)
+
+    print(
+        f"Done. {n_insights} insight(s), {n_roots} new root(s), "
+        f"{n_revisions} revision(s) written to PDS."
+    )
 
 
 if __name__ == "__main__":
