@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily eigenposts freewriting pipeline
+
+[Timer]
+# Run once a day. Adjust OnCalendar to your preferred time, e.g.:
+#   *-*-* 08:00:00   → every day at 8am
+#   daily             → midnight
+OnCalendar=*-*-* 07:00:00
+
+# If the machine was off at the scheduled time, run as soon as it next boots.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

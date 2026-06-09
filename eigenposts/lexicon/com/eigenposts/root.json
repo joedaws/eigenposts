@@ -1,0 +1,68 @@
+{
+  "lexicon": 1,
+  "id": "com.eigenposts.root",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "A crystallized concept or idea that emerges from freewriting. A root represents a persistent theme, goal, or throughline that can accumulate insights over time and may evolve, go dormant, or resolve.",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "title", "statement", "status", "version"],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When this root was first created. Never changes across revisions."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When this root was last revised via putRecord."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Short label for this concept."
+          },
+          "statement": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The current crystallized statement of this concept — what is most true about it right now."
+          },
+          "status": {
+            "type": "string",
+            "knownValues": ["active", "dormant", "resolved"],
+            "description": "Lifecycle state. active = still emerging; dormant = quiet but not closed; resolved = crystallized or completed."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Monotonic counter starting at 1, incremented each time this root is revised. Not a history — just a revision count."
+          },
+          "type": {
+            "type": "string",
+            "knownValues": ["goal", "throughline", "theme", "question"],
+            "description": "The nature of this root concept."
+          },
+          "themes": {
+            "type": "array",
+            "items": { "type": "string", "maxLength": 64 },
+            "maxLength": 8,
+            "description": "Thematic tags. Should align with the theme vocabulary used in com.eigenposts.insight."
+          },
+          "origin": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "AT-URI of the com.eigenposts.insight record that first seeded this root, if known."
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When status became resolved. Only set once."
+          }
+        }
+      }
+    }
+  }
+}

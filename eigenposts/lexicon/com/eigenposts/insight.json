@@ -1,0 +1,58 @@
+{
+  "lexicon": 1,
+  "id": "com.eigenposts.insight",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "A personal insight extracted from freewriting — a desire, belief, fact, theme, or question about oneself. Stored under a custom namespace so it is not indexed by Bluesky's AppView.",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "sourceDate", "type", "content"],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When this record was created (ISO 8601)."
+          },
+          "sourceDate": {
+            "type": "string",
+            "format": "date",
+            "description": "The date of the freewriting session this insight was extracted from (YYYY-MM-DD)."
+          },
+          "type": {
+            "type": "string",
+            "knownValues": ["desire", "belief", "fact", "theme", "question"],
+            "description": "The category of insight."
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The insight expressed as a single clear sentence."
+          },
+          "evidence": {
+            "type": "array",
+            "items": { "type": "string", "maxLength": 500 },
+            "maxLength": 5,
+            "description": "Verbatim quotes from the freewriting that support this insight."
+          },
+          "themes": {
+            "type": "array",
+            "items": { "type": "string", "maxLength": 64 },
+            "maxLength": 8,
+            "description": "Thematic tags (e.g. career, identity, health, relationships, craft)."
+          },
+          "frequency": {
+            "type": "string",
+            "knownValues": ["first-mention", "recurring"],
+            "description": "Whether this insight appears for the first time or is a recurring pattern."
+          },
+          "indexable": {
+            "type": "boolean",
+            "description": "If true, the author has opted in to this insight being indexed (e.g. by a feed generator or AppView). Defaults to false."
+          }
+        }
+      }
+    }
+  }
+}

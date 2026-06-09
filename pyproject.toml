@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "eigenposts"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "atproto>=0.0.55",
+    "anthropic>=0.28.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.scripts]
+eigenposts = "eigenposts.pipeline:main"
+eigenposts-view = "eigenposts.viewer:main"

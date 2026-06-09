@@ -1,0 +1,52 @@
+{
+  "lexicon": 1,
+  "id": "com.eigenposts.rootRevision",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "An append-only snapshot of a com.eigenposts.root at a specific version. One revision record is written each time a root is updated, preserving the full mutation history. Never updated after creation.",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": ["createdAt", "root", "version", "statement", "status", "note"],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When this revision was recorded."
+          },
+          "root": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "AT-URI of the parent com.eigenposts.root record this revision belongs to."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The version number of the root at the time this snapshot was taken. Matches the version field on the root record after the update."
+          },
+          "statement": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The root's statement as it stood at this version."
+          },
+          "status": {
+            "type": "string",
+            "knownValues": ["active", "dormant", "resolved"],
+            "description": "The root's status at this version."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Required note explaining what changed in this revision — written by the pipeline or by hand."
+          },
+          "triggerInsight": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "AT-URI of the com.eigenposts.insight record that prompted this revision, if applicable."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=eigenposts pipeline — extract insights from freewriting and post to AT Protocol
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/eigenposts
+ExecStart=%h/eigenposts/.venv/bin/python pipeline.py
+
+# Load .env for FREEWRITING_DIR and EIGENPOSTS_SECRETS_PROVIDER.
+# Credentials are NOT stored here — the secrets provider handles them.
+EnvironmentFile=-%h/eigenposts/.env
+
+# Redirect output to the journal so `journalctl --user -u eigenposts` works.
+StandardOutput=journal
+StandardError=journal
