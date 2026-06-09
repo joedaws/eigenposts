@@ -10,7 +10,8 @@ eigenposts pipeline — full run path:
 Usage:
     eigenposts                    # process today's file
     eigenposts 2026-06-08         # process a specific date
-    eigenposts path/to/file.txt   # process an arbitrary file
+    eigenposts path/to/file.txt   # process an arbitrary file (.txt or .md)
+    eigenposts path/to/dir/       # process all date-named files in a directory
 """
 
 import json
@@ -123,19 +124,51 @@ Return JSON:
 """
 
 
+def _load_directory(directory: Path) -> list[tuple[str, str]]:
+    """Load all date-named (.txt or .md) files from a directory, sorted by date."""
+    entries: list[tuple[str, str]] = []
+    skipped = 0
+
+    all_files = sorted(list(directory.glob("*.txt")) + list(directory.glob("*.md")))
+    for file_path in all_files:
+        try:
+            date.fromisoformat(file_path.stem)
+        except ValueError:
+            skipped += 1
+            continue
+        text = file_path.read_text(encoding="utf-8").strip()
+        if text:
+            entries.append((file_path.stem, text))
+
+    if skipped:
+        print(f"Skipped {skipped} file(s) with non-date filenames.", file=sys.stderr)
+    if not entries:
+        print(f"No date-named freewriting files found in {directory}", file=sys.stderr)
+        sys.exit(1)
+
+    entries.sort(key=lambda x: x[0])
+    return entries
+
+
 def load_corpus(arg: str | None) -> list[tuple[str, str]]:
-    """Return [(source_date, text)] for the given arg (date string, path, or None for today)."""
+    """Return [(source_date, text)] for the given arg (date string, file path, directory, or None for today)."""
     freewriting_dir = Path(os.environ.get("FREEWRITING_DIR", Path.home() / "freewriting"))
 
     if arg is None:
         source_date = date.today().isoformat()
         file_path = freewriting_dir / f"{source_date}.txt"
+        if not file_path.exists():
+            file_path = freewriting_dir / f"{source_date}.md"
+    elif Path(arg).is_dir():
+        return _load_directory(Path(arg))
     elif Path(arg).exists():
         file_path = Path(arg)
         source_date = file_path.stem if len(file_path.stem) == 10 else date.today().isoformat()
     else:
         source_date = arg
         file_path = freewriting_dir / f"{source_date}.txt"
+        if not file_path.exists():
+            file_path = freewriting_dir / f"{source_date}.md"
 
     if not file_path.exists():
         print(f"No freewriting file found at {file_path}", file=sys.stderr)
@@ -408,7 +441,10 @@ def main():
     arg = sys.argv[1] if len(sys.argv) > 1 else None
     corpus = load_corpus(arg)
 
-    dates_str = ", ".join(d for d, _ in corpus)
+    if len(corpus) > 3:
+        dates_str = f"{corpus[0][0]} … {corpus[-1][0]} ({len(corpus)} files)"
+    else:
+        dates_str = ", ".join(d for d, _ in corpus)
     total_chars = sum(len(t) for _, t in corpus)
     print(f"Processing freewriting for {dates_str} ({total_chars} chars)...")
 

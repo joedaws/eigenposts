@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 ### Changed
+- update the eigenposts script to be able to load all markdown files from a directory. For example, my zk cli directory for daily freewrites (#10)
+- load_corpus directory support (#12)
 - Improve CLAUDE.md with instructions specific to the eigenposts project (#7)
 - update the root insight data structures and atproto lexicons to reflect the readme section What happens during a run (#3)
 - update the python scripts and abstractions to reflect the desired run path in the README section what happens during a run (#4)

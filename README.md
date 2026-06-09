@@ -107,8 +107,11 @@ eigenposts
 # Process a specific date
 eigenposts 2026-06-08
 
-# Process an arbitrary file
+# Process an arbitrary file (.txt or .md)
 eigenposts path/to/file.txt
+
+# Process all date-named files in a directory (e.g. a zk daily notes folder)
+eigenposts path/to/notes/
 ```
 
 ### View your insights

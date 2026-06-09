@@ -46,7 +46,8 @@ uv sync
 # Run (requires env vars or gopass secrets)
 eigenposts                    # today's freewriting
 eigenposts 2026-06-08         # specific date
-eigenposts path/to/file.txt   # arbitrary file
+eigenposts path/to/file.txt   # arbitrary file (.txt or .md)
+eigenposts path/to/notes/     # all date-named files in a directory
 
 # View insights
 eigenposts-view
